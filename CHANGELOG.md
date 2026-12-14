@@ -20,7 +20,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 - **`audit_skills.py` fitur baru**: deteksi nama skill duplikat (bagian 5 dan `duplicates` JSON), kolom jumlah file `Ref`, flag `--git-age` (waktu commit git terakhir), `--strict`, `--ignore`, dan validasi argumen numerik.
 - **`SKILL.md`**: menambahkan bagian `## Verifikasi` sehingga skill induk sendiri lulus `lint_skill.py` tanpa catatan `INFO`.
 - **`references/commands.md` & `references/security.md`**: pemetaan direktori skill lintas-agent (`.agents/skills/`, `.claude/skills/`, `.cursor/skills/`, `~/.gemini/antigravity/skills/`), koordinasi patch multi-agent, serta penguatan cakupan ancaman tidak langsung.
-- **CI matrix**: `.github/workflows/ci.yml` kini menguji Python `3.9` dan `3.12` baik tanpa maupun dengan `PyYAML`, ditambah `audit_skills.py --strict`.
+- **CI matrix**: `.github/workflows/ci.yml` kini menguji Python `3.10` dan `3.14` baik tanpa maupun dengan `PyYAML`, ditambah `audit_skills.py --strict`.
 
 ## [2.0.0] - 2026-12-13
 
