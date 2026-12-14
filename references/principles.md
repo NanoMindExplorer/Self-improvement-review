@@ -48,12 +48,13 @@ Lebih kuat lagi: gunakan kunci singleton, bukan `pgrep`.
 
 ```bash
 # Linux (util-linux): kunci lepas otomatis saat proses mati
-exec 9>/tmp/skrip.lock
+LOCK_DIR="${TMPDIR:-/tmp}"
+exec 9>"$LOCK_DIR/skrip.lock"
 flock -n 9 || { echo "instance lain masih berjalan"; exit 0; }
 
-# Tanpa flock: mkdir bersifat atomik
-mkdir /tmp/skrip.lock 2>/dev/null || { echo "sudah berjalan"; exit 0; }
-trap 'rmdir /tmp/skrip.lock' EXIT
+# Tanpa flock: mkdir bersifat atomik (pakai $TMPDIR agar jalan di Android/Termux juga)
+mkdir "$LOCK_DIR/skrip.lock" 2>/dev/null || { echo "sudah berjalan"; exit 0; }
+trap 'rmdir "$LOCK_DIR/skrip.lock"' EXIT
 ```
 
 Kunci `mkdir` tertinggal bila proses dibunuh dengan `SIGKILL`; lihat resep pemulihannya di [P9](#p9-simpan-resep-recovery).
@@ -91,11 +92,11 @@ Nilai `read` pada `requests` adalah jeda maksimum antar-byte, bukan total waktu;
 Watchdog untuk proses yatim: bunuh proses yang sudah berjalan terlalu lama dengan baris perintah yang persis.
 
 ```bash
-# bunuh 'bash /path/skrip.sh' yang umurnya > 3600 detik
+# bunuh 'bash /path/skrip.sh' yang umurnya > 3600 detik (Linux procps)
 ps -eo pid,etimes,args | awk '$2 > 3600 && $3 == "bash" && $4 == "/path/skrip.sh" {print $1}' | xargs -r kill
 ```
 
-Syarat umur (`etimes`) sekaligus mencegah `ps`/`awk` mencocokkan dirinya sendiri.
+Syarat umur (`etimes`) sekaligus mencegah `ps`/`awk` mencocokkan dirinya sendiri. Di lingkungan non-procps (macOS/BSD atau sebagian BusyBox) yang tidak mendukung `etimes`, bungkus langsung pekerja dengan `timeout --kill-after=10s 3600s` saat diluncurkan.
 
 **Cek.** Simulasikan hang (`timeout 2s sleep 100`) dan pastikan perintah kembali dengan exit code 124.
 
@@ -265,9 +266,28 @@ Contoh 3: watchdog tidak pernah me-restart
 ```python
 import random
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 
-def with_backoff(call, retries=5, base=1.0, cap=60.0):
+def _parse_retry_after(raw):
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(0.0, (dt - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+def with_backoff(call, retries=5, base=1.0, cap=60.0, max_wait=300.0):
     """call() mengembalikan objek dengan .status_code dan .headers. Berhenti jujur setelah retries."""
     for attempt in range(retries):
         resp = call()
@@ -275,15 +295,17 @@ def with_backoff(call, retries=5, base=1.0, cap=60.0):
             return resp
         if attempt == retries - 1:
             break
-        retry_after = resp.headers.get("Retry-After", "")
-        delay = float(retry_after) if retry_after.isdigit() else min(cap, base * 2 ** attempt)
+        ra = _parse_retry_after(resp.headers.get("Retry-After"))
+        delay = ra if ra is not None else min(cap, base * 2 ** attempt)
+        if delay > max_wait:
+            raise RuntimeError(f"Retry-After terlalu lama ({delay:.0f}s > {max_wait:.0f}s): laporkan blocker")
         delay += random.uniform(0, delay / 4)   # jitter hanya menambah, tidak mengurangi Retry-After
         print(f"[backoff] {resp.status_code}; tunggu {delay:.1f}s (percobaan {attempt + 1}/{retries})")
         time.sleep(delay)
     raise RuntimeError("masih dibatasi setelah semua percobaan: laporkan blocker, jangan dipaksa")
 ```
 
-Hasil uji: tanpa `Retry-After`, jeda tumbuh eksponensial (1 s, 2 s, 4 s, 8 s, masing-masing ditambah jitter hingga 25%); `Retry-After` berupa detik dihormati sebagai batas bawah; bila selalu 429/503, fungsi berhenti setelah percobaan terakhir tanpa tidur sia-sia; `Retry-After` berbentuk tanggal HTTP jatuh ke backoff eksponensial.
+Hasil uji: tanpa `Retry-After`, jeda tumbuh eksponensial (1 s, 2 s, 4 s, 8 s, masing-masing ditambah jitter hingga 25%); `Retry-After` berupa angka (bulat maupun desimal) atau tanggal HTTP dihormati sebagai batas bawah; bila `Retry-After` melewati `max_wait`, fungsi gagal cepat sebagai blocker alih-alih tidur berjam-jam; bila selalu 429/503, fungsi berhenti setelah percobaan terakhir tanpa tidur sia-sia.
 
 Aturan tambahan:
 

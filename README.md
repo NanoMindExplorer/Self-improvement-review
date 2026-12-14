@@ -53,7 +53,7 @@ skill_manage(operations=[
 ])
 ```
 
-Agent yang tidak punya tool `skill_*`: salin `SKILL.md` dan folder `references/` ke direktori skills agent ([pemetaan](references/commands.md#pemetaan-ke-agent-lain)).
+Agent yang tidak punya tool `skill_*`: salin `SKILL.md` dan folder `references/` ke direktori skills agent (mis. `.agents/skills/self-improvement-review/`, `.claude/skills/self-improvement-review/`, atau `~/.gemini/antigravity/skills/self-improvement-review/`; detail di [pemetaan](references/commands.md#pemetaan-ke-agent-lain)).
 
 ---
 
@@ -169,8 +169,8 @@ Jalankan mingguan, atau setelah proyek besar.
 Cek 1 (sebagian), 2 (sebagian), 3, 5, dan 6 dapat dibantu otomatis:
 
 ```bash
-python scripts/audit_skills.py DIREKTORI_SKILLS --out audit.md   # ukuran, umur, tumpang tindih, ringkasan lint
-python scripts/lint_skill.py DIREKTORI_SKILLS --strict            # bentuk setiap skill sesuai panduan
+python scripts/audit_skills.py DIREKTORI_SKILLS --git-age --out audit.md   # ukuran, umur, tumpang tindih, duplikat, lint
+python scripts/lint_skill.py DIREKTORI_SKILLS --strict                     # bentuk & keamanan SKILL.md + references/
 ```
 
 Cek 4 (kebocoran memori) tetap manual. Prosedur lengkap, tabel aturan lint, template laporan, dan metrik ada di [references/periodic-review.md](references/periodic-review.md).
@@ -218,7 +218,7 @@ description: >-
 - references/<topik>.md
 ```
 
-Bagian yang sangat disarankan sebagai tambahan: **Verifikasi** (bukti nyata keberhasilan) dan **Recovery** (resep pemulihan, [P9](references/principles.md#p9-simpan-resep-recovery)). Versi lengkap, ditambah template skill payung, pelajaran, resep recovery, laporan blocker, dan laporan review, ada di [references/templates.md](references/templates.md). Contoh skill utuh yang lolos linter: [examples/skills/deploy-static-site](examples/skills/deploy-static-site/SKILL.md).
+Bagian yang sangat disarankan sebagai tambahan: **Verifikasi** (bukti nyata keberhasilan) dan **Recovery** (resep pemulihan, [P9](references/principles.md#p9-simpan-resep-recovery)). Untuk membuat kerangka skill baru yang langsung lolos linter tanpa salah sintaks YAML, gunakan `python scripts/init_skill.py nama-skill --out DIREKTORI_SKILLS --trigger "pemicu tugas"`. Versi lengkap, ditambah template skill payung, pelajaran, resep recovery, laporan blocker, dan laporan review, ada di [references/templates.md](references/templates.md). Contoh skill utuh yang lolos linter: [examples/skills/deploy-static-site](examples/skills/deploy-static-site/SKILL.md).
 
 ---
 
@@ -336,18 +336,20 @@ Metrik pendukung: hit-rate pemuatan skill, ukuran skill, churn patch, umur sejak
 │   ├── worked-example.md     # satu siklus penuh dari catatan sampai verifikasi
 │   └── skills/               # dua skill contoh yang lolos linter
 ├── scripts/
-│   ├── lint_skill.py         # periksa bentuk SKILL.md
-│   └── audit_skills.py       # laporan audit direktori skill
+│   ├── init_skill.py         # buat kerangka skill baru yang langsung lolos linter
+│   ├── lint_skill.py         # periksa bentuk & keamanan SKILL.md + references/
+│   └── audit_skills.py       # laporan audit direktori skill (ukuran, umur, duplikat, tumpang tindih)
 └── tests/                    # tes skrip dan integritas dokumen
 ```
 
 **Satu fakta, satu tempat.** Detail hidup di `references/`; `README.md` menjelaskan untuk manusia; `SKILL.md` meringkas untuk agent. Saat mengubah sebuah aturan, ubah di `references/` lalu sesuaikan ringkasannya. Tes memeriksa konsistensi dasar (tautan, anchor, tabel, daftar aturan lint).
 
-Verifikasi repositori (Python 3.8 atau lebih baru, diuji di 3.12; tanpa dependensi wajib):
+Verifikasi repositori (Python 3.8 atau lebih baru, diuji di 3.12 dan 3.14; tanpa dependensi wajib):
 
 ```bash
 python -m unittest discover -s tests -v
 python scripts/lint_skill.py SKILL.md examples/skills --strict --ignore S005
+python scripts/audit_skills.py examples/skills --strict
 ```
 
 `S005` diabaikan karena nama direktori akar repositori tidak harus sama dengan `name` skill; saat dipasang ke direktori skills, namanya akan sama.

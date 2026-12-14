@@ -83,11 +83,19 @@ Tidak semua agent punya tool `skills_list` / `skill_view` / `skill_manage`. Kons
 | Verifikasi | `skill_view` ulang | Baca ulang file, jalankan `python scripts/lint_skill.py`, periksa `git diff` |
 | Hapus | `delete` | Pindahkan ke arsip atau `git rm`; jangan hapus permanen tanpa salinan |
 
-## Pengecekan Lokal dengan `scripts/`
+Lokasi direktori skill yang umum dipakai berbagai ekosistem agent (pilih sesuai agent Anda, atau simpan di repo proyek agar ikut ter-commit):
+
+- Lingkup proyek: `.agents/skills/<nama-skill>/`, `.claude/skills/<nama-skill>/`, `.cursor/skills/<nama-skill>/`.
+- Lingkup global user: `~/.agents/skills/<nama-skill>/`, `~/.claude/skills/<nama-skill>/`, `~/.gemini/antigravity/skills/<nama-skill>/`.
+
+**Koordinasi multi-agent / subagent:** saat beberapa subagent berjalan paralel, jangan biarkan semuanya mem-patch skill yang sama secara bersamaan. Subagent cukup melaporkan temuan + bukti nyata ke parent/integrator; parent memverifikasi handle nyata ([P7](principles.md#p7-verifikasi-kerja-pihak-ketiga)) lalu mengirim satu batch patch terpadu.
+
+## Pengecekan Lokal dan Pembuatan Skill dengan `scripts/`
 
 ```bash
-python scripts/lint_skill.py PATH_SKILL_ATAU_DIREKTORI --strict   # bentuk skill sesuai aturan panduan
-python scripts/audit_skills.py DIREKTORI_SKILLS                    # laporan audit berkala
+python scripts/init_skill.py nama-skill --out DIREKTORI_SKILLS --trigger "pemicu tugas"
+python scripts/lint_skill.py PATH_SKILL_ATAU_DIREKTORI --strict   # bentuk & keamanan skill + references/
+python scripts/audit_skills.py DIREKTORI_SKILLS --git-age          # laporan audit berkala
 ```
 
 Aturan yang diperiksa dan cara membaca laporannya ada di [periodic-review.md](periodic-review.md#otomasi-dengan-scripts).

@@ -25,8 +25,14 @@ Jalankan review saat salah satu ini terjadi:
 3. **Sesudah tugas**: loloskan setiap catatan lewat Gerbang Pelajaran (di bawah). Yang tidak lolos dibuang atau ditulis ulang.
 4. **Pilih tempat**: cara kerja yang berulang → skill; fakta lintas-tugas → memory global; keadaan sementara (kurang dari seminggu) → riwayat sesi; tugas sekali-pakai → file biasa.
 5. **Tulis**: `skill_view(name)` ulang agar patch menempel pada isi terbaru, lalu kirim SATU call `skill_manage` berisi semua operasi (atomik). Perbarui atau hapus entri basi sebelum menambah entri baru.
-6. **Verifikasi**: `skill_view(name)` lagi; pastikan patch mendarat dan isi lain tidak tertimpa.
-7. **Tutup**: bila prosedur baru berulang dan belum punya skill, tawarkan "simpan sebagai skill?" (template di `references/templates.md`). Saat proyek selesai total, hapus state sementara dari memory dan arsipkan artefaknya.
+6. **Verifikasi**: `skill_view(name)` lagi; pastikan patch mendarat dan isi lain tidak tertimpa. Untuk skill berbasis file, jalankan `python scripts/lint_skill.py <dir-skill> --strict`.
+7. **Tutup**: bila prosedur baru berulang dan belum punya skill, tawarkan "simpan sebagai skill?" (atau buat dengan `scripts/init_skill.py`, template di `references/templates.md`). Saat proyek selesai total, hapus state sementara dari memory dan arsipkan artefaknya.
+
+## Verifikasi
+
+- Setelah setiap patch, `skill_view(name)` ulang harus menampilkan `new_string` dan struktur lain utuh.
+- Untuk skill di disk, `python scripts/lint_skill.py <dir-skill> --strict` lulus dengan `0 error, 0 warning`.
+- Bila kesalahan yang sama muncul lagi setelah pelajarannya ditulis, anggap pelajarannya gagal dan tulis ulang agar spesifik.
 
 ## Gerbang Pelajaran
 
@@ -77,6 +83,7 @@ Detail dan snippet ada di `references/principles.md` (P1 sampai P10).
 - Skill membengkak → perbarui atau hapus entri lama sebelum menambah; pindahkan detail ke `references/` bila melewati 20 ribu karakter.
 - Pelajaran yang samar ("hati-hati dengan X") tidak bisa ditindaklanjuti → tulis aturan imperatif dengan alasan.
 - Frontmatter: `#` di dalam block scalar `>-` BUKAN komentar, ia ikut menjadi teks deskripsi.
+- File di `references/` lolos pantauan manual saja → `lint_skill.py` juga memindai `references/` terhadap secret (`S040`, `S041`) dan pola berisiko (`S060`).
 
 ## References
 

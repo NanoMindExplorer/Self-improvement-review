@@ -24,7 +24,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
+from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from itertools import combinations
@@ -50,6 +52,8 @@ class SkillInfo:
     preview: str
     errors: int
     warnings: int
+    ref_files: int = 0
+    ref_chars: int = 0
 
 
 def tokens(text):
@@ -63,8 +67,23 @@ def jaccard(a, b):
     return len(a & b) / len(a | b)
 
 
-def scan(root, cfg, now):
+def _git_mtime(path: Path):
+    """Kembalikan timestamp commit git terakhir untuk path, atau None bila tidak tersedia."""
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(path.parent), "log", "-1", "--format=%ct", "--", path.name],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip().isdigit():
+            return int(res.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def scan(root, cfg, now, ignored=None, use_git_age=False):
     """Kumpulkan info setiap skill di bawah root. now = datetime pembanding umur."""
+    ignored = ignored or set()
     skills = []
     for f in ls.find_skill_files([root]):
         text = f.read_text(encoding="utf-8-sig")
@@ -79,16 +98,43 @@ def scan(root, cfg, now):
         folder = f.resolve().parent  # resolve: root "." atau path relatif tetap punya nama direktori
         name = data.get("name") if isinstance(data.get("name"), str) and data.get("name") else folder.name
         desc = " ".join(str(data.get("description") or "").split())
-        findings = ls.lint_text(text, base_dir=folder, dir_name=folder.name, cfg=cfg)
-        age = max(0, int((now.timestamp() - f.stat().st_mtime) // 86400))
+        findings = [x for x in ls.lint_text(text, base_dir=folder, dir_name=folder.name, cfg=cfg)
+                    if x.rule not in ignored]
+        ts = _git_mtime(f.resolve()) if use_git_age else None
+        if ts is None:
+            ts = f.stat().st_mtime
+        age = max(0, int((now.timestamp() - ts) // 86400))
+
+        ref_dir = folder / "references"
+        ref_files = 0
+        ref_chars = 0
+        if ref_dir.is_dir():
+            for rp in ref_dir.rglob("*"):
+                if rp.is_file() and not any(part.startswith(".") or part == "__pycache__" for part in rp.parts):
+                    ref_files += 1
+                    try:
+                        ref_chars += rp.stat().st_size
+                    except OSError:
+                        pass
+
         skills.append(SkillInfo(
             name=name, path=str(f), chars=len(text), age_days=age, description=desc,
             preview=desc[: cfg.prefix_len],
             errors=sum(1 for x in findings if x.severity == "ERROR"),
             warnings=sum(1 for x in findings if x.severity == "WARN"),
+            ref_files=ref_files,
+            ref_chars=ref_chars,
         ))
     skills.sort(key=lambda s: s.path)
     return skills
+
+
+def find_duplicate_names(skills):
+    """Kelompokkan skill dengan 'name' identik di direktori berbeda."""
+    by_name = defaultdict(list)
+    for s in skills:
+        by_name[s.name].append(s)
+    return [(name, items) for name, items in sorted(by_name.items()) if len(items) > 1]
 
 
 def find_overlaps(skills, threshold):
@@ -106,11 +152,11 @@ def _cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def build_report(root, skills, overlaps, args, now):
+def build_report(root, skills, overlaps, duplicates, args, now):
     big = [s for s in skills if s.chars > args.max_chars]
     stale = [s for s in skills if s.age_days > args.stale_days]
     bad_trigger = [s for s in skills
-                   if not ls.USE_WHEN_RE.match(s.description) or s.errors]
+                   if not ls.USE_WHEN_RE.match(s.description) or s.errors or s.warnings]
     out = []
     w = out.append
     w("# Laporan Audit Skill")
@@ -123,10 +169,10 @@ def build_report(root, skills, overlaps, args, now):
     w("")
     w("## Daftar skill")
     w("")
-    w(f"| Skill | Karakter | Umur (hari) | Error | Warn | {args.prefix_len} karakter pertama |")
-    w("|---|---:|---:|---:|---:|---|")
+    w(f"| Skill | Karakter | Ref | Umur (hari) | Error | Warn | {args.prefix_len} karakter pertama |")
+    w("|---|---:|---:|---:|---:|---:|---|")
     for s in skills:
-        w(f"| {_cell(s.name)} | {s.chars} | {s.age_days} | {s.errors} | {s.warnings} | "
+        w(f"| {_cell(s.name)} | {s.chars} | {s.ref_files} | {s.age_days} | {s.errors} | {s.warnings} | "
           f"{_cell(s.preview)} |")
     w("")
     w("## Kandidat tindakan")
@@ -152,6 +198,11 @@ def build_report(root, skills, overlaps, args, now):
                 f"-> jalankan `python scripts/lint_skill.py {s.path}`"
                 for s in bad_trigger) or "- Tidak ada.")
     w("")
+    w("### 5. Nama skill duplikat")
+    w("")
+    w("\n".join(f"- `{name}` muncul {len(items)}x: {', '.join(f'`{x.path}`' for x in items)}"
+                for name, items in duplicates) or "- Tidak ada.")
+    w("")
     w("## Tetap perlu dicek manual")
     w("")
     w("- Frekuensi pakai: skill mana yang dimuat tiap sesi, dan apakah pemicunya akurat.")
@@ -169,6 +220,12 @@ def build_parser():
     ap.add_argument("--max-chars", type=int, default=ls.Config.max_chars)
     ap.add_argument("--prefix-len", type=int, default=ls.Config.prefix_len)
     ap.add_argument("--today", help="tanggal pembanding YYYY-MM-DD (default: sekarang)")
+    ap.add_argument("--git-age", action="store_true",
+                    help="gunakan waktu commit git terakhir untuk umur (fallback ke mtime)")
+    ap.add_argument("--strict", action="store_true",
+                    help="anggap warning lint atau nama duplikat sebagai kegagalan (exit 1)")
+    ap.add_argument("--ignore", default="", metavar="ID[,ID]",
+                    help="abaikan aturan lint tertentu, mis. --ignore S005,S051")
     ap.add_argument("--out", help="tulis laporan Markdown ke file ini")
     ap.add_argument("--json", action="store_true", help="keluaran JSON, bukan Markdown")
     ap.add_argument("--no-pyyaml", action="store_true", help="paksa parser YAML minimal")
@@ -178,6 +235,21 @@ def build_parser():
 def main(argv=None):
     ls.force_utf8_output()
     args = build_parser().parse_args(argv)
+    if args.stale_days < 0:
+        print("Error: --stale-days harus >= 0", file=sys.stderr)
+        return 2
+    if not (0.0 <= args.overlap <= 1.0):
+        print("Error: --overlap harus antara 0.0 dan 1.0", file=sys.stderr)
+        return 2
+    if args.max_chars < 1 or args.prefix_len < 1:
+        print("Error: --max-chars dan --prefix-len harus >= 1", file=sys.stderr)
+        return 2
+    ignored = {r.strip().upper() for r in args.ignore.split(",") if r.strip()}
+    unknown = sorted(ignored - set(ls.RULES))
+    if unknown:
+        print(f"Error: ID aturan tidak dikenal untuk --ignore: {', '.join(unknown)}", file=sys.stderr)
+        return 2
+
     root = Path(args.root)
     if not root.is_dir():
         print(f"Error: bukan direktori: {args.root}", file=sys.stderr)
@@ -189,27 +261,31 @@ def main(argv=None):
         return 2
     cfg = ls.Config(prefix_len=args.prefix_len, max_chars=args.max_chars,
                     use_pyyaml=not args.no_pyyaml)
-    skills = scan(root, cfg, now)
+    skills = scan(root, cfg, now, ignored=ignored, use_git_age=args.git_age)
     if not skills:
         print("Error: tidak ada SKILL.md ditemukan.", file=sys.stderr)
         return 2
     overlaps = find_overlaps(skills, args.overlap)
+    duplicates = find_duplicate_names(skills)
 
     if args.json:
         output = json.dumps({
             "root": str(root),
             "skills": [asdict(s) for s in skills],
             "overlaps": [{"a": a.name, "b": b.name, "similarity": sc} for a, b, sc in overlaps],
+            "duplicates": [{"name": name, "paths": [x.path for x in items]} for name, items in duplicates],
         }, ensure_ascii=False, indent=2)
     else:
-        output = build_report(root, skills, overlaps, args, now)
+        output = build_report(root, skills, overlaps, duplicates, args, now)
 
     if args.out:
         Path(args.out).write_text(output + "\n", encoding="utf-8")
         print(f"Laporan ditulis ke {args.out}")
     else:
         print(output)
-    return 1 if any(s.errors for s in skills) else 0
+    has_error = any(s.errors for s in skills)
+    has_warn = any(s.warnings for s in skills) or bool(duplicates)
+    return 1 if (has_error or (args.strict and has_warn)) else 0
 
 
 if __name__ == "__main__":

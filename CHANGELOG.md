@@ -2,6 +2,26 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan penomoran versi semantik.
 
+## [2.1.0] - 2026-12-14
+
+### Diperbaiki
+
+- **`lint_skill.py` pelacakan blok kode CommonMark**: sebelumnya pagar 3-backtick di dalam pagar 4-backtick menutup blok terlalu cepat; kini mencocokkan karakter dan panjang pagar serta menambahkan `S023` bila blok kode tidak ditutup.
+- **`lint_skill.py` parser YAML minimal**: nilai berkutip (`'...'`, `"..."`) dengan komentar `#` di akhir baris atau escape karakter kini diparse selaras dengan PyYAML.
+- **`lint_skill.py` rujukan `references/` (`S050`)**: hanya memeriksa baris prosa di luar blok kode dan contoh `❌`, serta menolak path traversal `..` (`S052`).
+- **`audit_skills.py` bagian 4 ("Deskripsi pemicu atau isi bermasalah")**: sebelumnya melewatkan skill yang punya `warning > 0` bila `error == 0`; kini seluruh skill ber-warning ikut dilaporkan.
+- **`principles.md` (P2, P3, P10)**: kunci lock memakai `${TMPDIR:-/tmp}` agar portabel di Termux/Android, P3 mencatat fallback lingkungan non-procps, dan snippet `with_backoff` (P10) kini mendukung `Retry-After` desimal, tanggal HTTP, serta batas gagal-cepat `max_wait`.
+
+### Ditambahkan
+
+- **`scripts/init_skill.py`**: generator kerangka skill baru (standar maupun payung `--umbrella` dengan `--ref`) yang otomatis tervalidasi lolos `lint_skill.py --strict`.
+- **Pemindaian keamanan `references/` di `lint_skill.py`**: aturan secret (`S040`, `S041`) dan pola berisiko (`S060`) kini juga memeriksa semua berkas di `references/`, dengan cakupan token/injeksi tambahan (HuggingFace, GitLab, Stripe, PyPI, npm, `Bearer`, URL kredensial, `base64 -d | sh`, override sistem, pelonggaran konfirmasi).
+- **Aturan lint baru**: `S023` (blok kode tak tertutup), `S024` (bagian `Verifikasi`), `S033` (pelajaran samar tanpa perintah/kondisi/alasan), dan `S052` (path traversal `references/`).
+- **`audit_skills.py` fitur baru**: deteksi nama skill duplikat (bagian 5 dan `duplicates` JSON), kolom jumlah file `Ref`, flag `--git-age` (waktu commit git terakhir), `--strict`, `--ignore`, dan validasi argumen numerik.
+- **`SKILL.md`**: menambahkan bagian `## Verifikasi` sehingga skill induk sendiri lulus `lint_skill.py` tanpa catatan `INFO`.
+- **`references/commands.md` & `references/security.md`**: pemetaan direktori skill lintas-agent (`.agents/skills/`, `.claude/skills/`, `.cursor/skills/`, `~/.gemini/antigravity/skills/`), koordinasi patch multi-agent, serta penguatan cakupan ancaman tidak langsung.
+- **CI matrix**: `.github/workflows/ci.yml` kini menguji Python `3.9` dan `3.12` baik tanpa maupun dengan `PyYAML`, ditambah `audit_skills.py --strict`.
+
 ## [2.0.0] - 2026-12-13
 
 ### Diperbaiki (kesalahan pada versi awal)

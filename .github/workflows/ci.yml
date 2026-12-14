@@ -7,12 +7,22 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+        with-pyyaml: [false, true]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: ${{ matrix.python-version }}
+      - name: Pasang PyYAML (opsional)
+        if: matrix.with-pyyaml
+        run: python -m pip install --no-cache-dir pyyaml
       - name: Tes skrip dan integritas dokumen
         run: python -m unittest discover -s tests -v
       - name: Lint SKILL.md dan contoh skill
         run: python scripts/lint_skill.py SKILL.md examples/skills --strict --ignore S005
+      - name: Audit contoh skill
+        run: python scripts/audit_skills.py examples/skills --strict

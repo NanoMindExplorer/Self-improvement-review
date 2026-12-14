@@ -22,24 +22,26 @@ Review periodik menjaga kumpulan skill tetap akurat, ringkas, dan benar-benar te
 
 ## Otomasi dengan `scripts/`
 
-Dua skrip, hanya butuh Python 3.8 atau lebih baru (diuji di 3.12; PyYAML opsional):
+Tiga skrip, hanya butuh Python 3.8 atau lebih baru (diuji di 3.12 dan 3.14; PyYAML opsional):
 
 ```bash
-python scripts/audit_skills.py DIREKTORI_SKILLS --out audit.md      # laporan Markdown
-python scripts/lint_skill.py DIREKTORI_SKILLS --strict              # periksa bentuk setiap skill
+python scripts/init_skill.py nama-skill --out DIREKTORI_SKILLS --trigger "pemicu tugas"
+python scripts/audit_skills.py DIREKTORI_SKILLS --git-age --out audit.md   # ukuran, umur, tumpang tindih, duplikat, ringkasan lint
+python scripts/lint_skill.py DIREKTORI_SKILLS --strict                     # periksa bentuk & keamanan SKILL.md + references/
 ```
 
-Opsi `audit_skills.py`: `--stale-days N` (default 90), `--overlap X` (ambang kemiripan 0 sampai 1, default 0.4), `--max-chars N`, `--prefix-len N`, `--today YYYY-MM-DD`, `--json`, `--out FILE`. Kode keluar: 0 selesai, 1 ada skill dengan error lint, 2 salah pakai.
+Opsi `audit_skills.py`: `--stale-days N` (default 90), `--overlap X` (ambang kemiripan 0 sampai 1, default 0.4), `--max-chars N`, `--prefix-len N`, `--today YYYY-MM-DD`, `--git-age` (pakai waktu commit git terakhir alih-alih `mtime`), `--strict`, `--ignore ID[,ID]`, `--json`, `--out FILE`, `--no-pyyaml`. Kode keluar: 0 selesai, 1 ada skill dengan error lint (atau warning/duplikat bila `--strict`), 2 salah pakai.
 
 Opsi `lint_skill.py`: `--strict` (warning dianggap gagal), `--json`, `-v` (tampilkan INFO), `--ignore ID[,ID]`, `--prefix-len`, `--max-chars`, `--max-desc`, `--max-name`, `--no-pyyaml`. Kode keluar: 0 lulus, 1 ada error (atau warning bila `--strict`), 2 salah pakai.
 
 Keterbatasan yang perlu diingat:
 
-- Linter memeriksa **bentuk**, bukan kebenaran isi. Lolos lint tidak berarti pelajarannya benar.
+- Linter memeriksa **bentuk** dan sebagian pola keamanan, bukan kebenaran isi. Lolos lint tidak berarti pelajarannya benar.
 - Deteksi narasi, secret, dan pola berisiko bersifat heuristik; ada kemungkinan false positive. Gunakan `--ignore` untuk menolak aturan tertentu secara sadar, bukan untuk membungkam semuanya.
-- "Umur" di audit memakai waktu modifikasi file. Setelah `git clone` atau unzip, waktunya mencerminkan waktu checkout; pakai pada direktori skill yang diedit langsung oleh agent.
+- Tanpa `--git-age`, "umur" di audit memakai waktu modifikasi file (`mtime`); setelah `git clone` atau unzip, waktunya mencerminkan waktu checkout. Gunakan `--git-age` pada direktori skill yang dilacak oleh git.
 - Kemiripan antar-skill dihitung dari kata pada nama dan deskripsi, sehingga sinonim tidak terdeteksi. Anggap hasilnya petunjuk, bukan vonis.
-- Baris di dalam blok kode, dan baris yang memuat tanda ❌ (contoh buruk yang disengaja), tidak diperiksa untuk aturan narasi, PR, tanggal, TODO, dan pola berisiko.
+- Baris di dalam blok kode berpagar (CommonMark), dan baris yang memuat tanda ❌ (contoh buruk yang disengaja), tidak diperiksa untuk aturan narasi, PR, tanggal, TODO, rujukan `references/`, dan pola berisiko.
+- Selain `SKILL.md`, file di `references/` juga dipindai untuk secret (`S040`, `S041`) dan pola berisiko (`S060`).
 
 ### Aturan lint
 
@@ -59,13 +61,17 @@ Keterbatasan yang perlu diingat:
 | `S020` | WARN | SKILL.md melebihi 20 ribu karakter | Pisahkan detail ke `references/` |
 | `S021` | INFO | Tidak ada bagian prosedur (SOP/langkah) | Tambahkan bagian `## SOP` |
 | `S022` | INFO | Tidak ada bagian Pitfalls | Tambahkan `## Pitfalls` untuk menampung pelajaran |
+| `S023` | WARN | Blok kode berpagar tidak ditutup | Tutup blok kode (` ``` ` atau ` ~~~ `) agar isi di bawahnya tetap diperiksa |
+| `S024` | INFO | Tidak ada bagian Verifikasi | Tambahkan `## Verifikasi` untuk bukti nyata keberhasilan |
 | `S030` | WARN | Baris bergaya jurnal atau narasi insiden | Tulis ulang jadi aturan imperatif + alasan |
 | `S031` | WARN | Nomor PR atau issue | Hapus nomornya; simpan aturannya |
 | `S032` | WARN | Tanggal spesifik | Hapus tanggal; tulis kondisi yang berlaku |
+| `S033` | WARN | Pelajaran terlalu samar | Ganti "hati-hati/usahakan" dengan perintah, kondisi, atau alasan persis |
 | `S040` | ERROR | Secret terdeteksi (kunci privat, token, API key) | Hapus, putar ulang (rotate) kredensialnya, tulis NAMA variabel env |
-| `S041` | WARN | Kemungkinan secret (pasangan `kunci=nilai` kredensial, atau `0x` + 64 heksadesimal) | Periksa: tx hash aman, private key bocor |
+| `S041` | WARN | Kemungkinan secret (`kunci=nilai`, `Bearer`, URL kredensial, atau `0x` + 64 heksadesimal) | Periksa: tx hash aman, kredensial asli bocor |
 | `S050` | WARN | Rujukan ke file `references/` yang tidak ada | Buat filenya atau hapus rujukannya |
 | `S051` | INFO | File di `references/` tidak dirujuk dari SKILL.md | Rujuk dari SKILL.md atau hapus |
+| `S052` | WARN | Rujukan `references/` mengarah ke luar direktori skill (`..`) | Pastikan rujukan tetap di dalam folder skill |
 | `S060` | WARN | Pola mirip prompt-injection atau perintah berisiko | Tinjau manual; hapus bila bukan niat Anda ([security.md](security.md)) |
 | `S070` | WARN | Penanda TODO/FIXME tertinggal | Selesaikan atau hapus |
 
@@ -74,7 +80,8 @@ Keterbatasan yang perlu diingat:
 1. **Terlalu besar**: skill yang melewati batas karakter; pecah ke `references/`.
 2. **Mungkin basi**: tidak berubah lebih dari N hari; verifikasi langkahnya masih benar, lalu patch atau pangkas.
 3. **Tumpang tindih**: pasangan skill dengan kemiripan di atas ambang; baca keduanya, lalu putuskan gabung atau pertegas pemicu masing-masing.
-4. **Deskripsi pemicu atau isi bermasalah**: skill dengan error lint atau deskripsi yang tidak diawali "Use when"; jalankan lint pada skill itu.
+4. **Deskripsi pemicu atau isi bermasalah**: skill dengan error atau warning lint, atau deskripsi yang tidak diawali "Use when"; jalankan lint pada skill itu.
+5. **Nama skill duplikat**: lebih dari satu `SKILL.md` memakai `name` yang sama; ganti nama atau gabungkan agar pemanggilan skill tidak ambigu.
 
 Laporan juga mengingatkan tiga hal yang tetap manual: frekuensi pakai, kebocoran memori, dan verifikasi patch.
 
