@@ -181,7 +181,8 @@ class BodyRules(unittest.TestCase):
 
     def test_narrative_pr_date_todo(self):
         cases = {
-            "S030": ["- Kemarin saya kena error timeout.", "- Pada tanggal itu build gagal."],
+            "S030": ["- Kemarin saya kena error timeout.", "- Pada tanggal itu build gagal.",
+                     "- Yesterday I ran into a timeout."],
             "S031": ["- Diperbaiki di PR #123.", "- Lihat issue #45 untuk konteks."],
             "S032": ["- Berlaku sejak 2026-01-15.", "- Dirilis 12 Desember 2026."],
             "S070": ["- TODO rapikan langkah ini."],
@@ -196,6 +197,20 @@ class BodyRules(unittest.TestCase):
         self.assertEqual({"S030", "S031", "S032"} & rule_ids(lint(self.body(fenced))), set())
         bad_example = "| \u274c Kemarin saya kena error | \u2705 Gunakan timeout |"
         self.assertNotIn("S030", rule_ids(lint(self.body(bad_example))))
+
+    def test_narrative_ignores_quoted_user_voice_and_plain_rules(self):
+        """Regresi dari uji pada skill nyata: kalimat yang hanya mengutip suara user bukan jurnal."""
+        quiet = [
+            'Say "that thing I just got" and search recent emails.',
+            "Ask whether they refund the unused portion, or do I just ride out the period?",
+            "Look for a thread I was on that someone else answered.",
+            "If one thing makes today distinct (I'm running something), mention it.",
+            "Cek tanggal hari ini; jika gagal, coba lagi.",
+            "Isi formulir di tanggal 1 setiap bulan.",
+        ]
+        for s in quiet:
+            with self.subTest(text=s):
+                self.assertNotIn("S030", rule_ids(lint(self.body(s))))
 
     def test_strong_secrets_are_errors(self):
         fakes = {
@@ -216,7 +231,10 @@ class BodyRules(unittest.TestCase):
                 "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.1234567890",
                 "https://admin:sup3rs3cr3t@db.internal/app"]
         quiet = ["password=<isi-dari-env>", "api_key: $API_KEY", "token=xxxxxxxx",
-                 "secret: ${SECRET}", "password: ***", "Authorization: Bearer $API_TOKEN"]
+                 "secret: ${SECRET}", "password: ***", "Authorization: Bearer $API_TOKEN",
+                 "Authorization: Bearer your-api-token-1234",
+                 "qpdf --password=mypassword --decrypt in.pdf out.pdf", "password: changeme",
+                 "password=password123", "api_key: your-api-key"]
         for s in warn:
             with self.subTest(text=s):
                 self.assertIn("S041", rule_ids(lint(self.body(s))))
@@ -304,6 +322,7 @@ class LintCli(unittest.TestCase):
             write_skill(tmp, "demo-skill", GOOD)
             write_skill(Path(tmp) / ".git", "x", "# bukan skill\n")
             write_skill(Path(tmp) / "node_modules", "y", "# bukan skill\n")
+            write_skill(Path(tmp) / "venv", "z", "# bukan skill\n")
             self.assertEqual(len(ls.find_skill_files([tmp])), 1)
 
     def test_bom_and_crlf_are_tolerated(self):
@@ -409,17 +428,36 @@ class Audit(unittest.TestCase):
             write_skill(tmp, "rusak", "# tanpa frontmatter\n")
             self.assertEqual(run_cli(au, [tmp])[0], 1)
 
-    def test_warnings_in_section_4_duplicates_strict_and_ignore(self):
+    def test_report_sections_cap_and_rule_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(20):  # 20 skill tanpa 'Use when' -> S007
+                name = f"skill-{i:02d}"
+                write_skill(tmp, name, GOOD.replace("demo-skill", name).replace("Use when", "Untuk"))
+            write_skill(tmp, "naratif", GOOD.replace("demo-skill", "naratif")
+                        + "\n- Kemarin saya kena error timeout.\n")
+            code, out, _ = run_cli(au, [tmp])
+            self.assertEqual(code, 0)
+            self.assertIn("### 4. Deskripsi pemicu perlu diperbaiki (20 skill)", out)
+            self.assertIn("... dan 5 lainnya", out)
+            self.assertIn("Catatan: `S007`", out)
+            self.assertIn("### 5. Temuan lint lainnya (1 skill)", out)
+            self.assertIn("`naratif`: S030", out)
+            data = json.loads(run_cli(au, [tmp, "--json"])[1])
+            rules = {s["name"]: s["rules"] for s in data["skills"]}
+            self.assertEqual(rules["naratif"], {"S030": 1})
+            self.assertEqual(rules["skill-00"], {"S007": 1})
+
+    def test_warnings_in_sections_duplicates_strict_and_ignore(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_skill(tmp, "a", GOOD.replace("demo-skill", "dup-skill"))
             write_skill(tmp, "b", GOOD.replace("demo-skill", "dup-skill") + "\n- Berlaku sejak 2026-01-15.\n")
             code, out, _ = run_cli(au, [tmp])
             self.assertEqual(code, 0)
-            self.assertIn("### 5. Nama skill duplikat", out)
+            self.assertIn("### 6. Nama skill duplikat (1 nama)", out)
             self.assertIn("`dup-skill` muncul 2x", out)
-            # b punya warning -> harus muncul di bagian 4
-            sec4 = out.split("### 4. Deskripsi pemicu atau isi bermasalah")[1].split("### 5.")[0]
-            self.assertIn("dup-skill", sec4)
+            sec5 = out.split("### 5. Temuan lint lainnya")[1].split("### 6.")[0]
+            self.assertIn("dup-skill", sec5)
+            self.assertIn("S032", sec5)
             self.assertEqual(run_cli(au, [tmp, "--strict"])[0], 1)
             # Abaikan S005 dan S032, tapi duplikat tetap bikin --strict exit 1
             self.assertEqual(run_cli(au, [tmp, "--strict", "--ignore", "S005,S032"])[0], 1)
@@ -459,6 +497,14 @@ class InitSkill(unittest.TestCase):
             ])
             self.assertEqual(code2, 0, out2)
             self.assertEqual(run_cli(ls, [str(Path(tmp) / "cloud-ops" / "SKILL.md"), "--strict"])[0], 0)
+
+            code3, out3, _ = run_cli(init_sk, [
+                "preview-skill", "--out", tmp, "--trigger", "menguji pratinjau tanpa menulis disk",
+                "--dry-run",
+            ])
+            self.assertEqual(code3, 0)
+            self.assertIn("name: preview-skill", out3)
+            self.assertFalse((Path(tmp) / "preview-skill").exists())
 
     def test_rejects_bad_names_overwrites_and_traversal_refs(self):
         with tempfile.TemporaryDirectory() as tmp:

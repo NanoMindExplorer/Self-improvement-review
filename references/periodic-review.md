@@ -40,8 +40,11 @@ Keterbatasan yang perlu diingat:
 - Deteksi narasi, secret, dan pola berisiko bersifat heuristik; ada kemungkinan false positive. Gunakan `--ignore` untuk menolak aturan tertentu secara sadar, bukan untuk membungkam semuanya.
 - Tanpa `--git-age`, "umur" di audit memakai waktu modifikasi file (`mtime`); setelah `git clone` atau unzip, waktunya mencerminkan waktu checkout. Gunakan `--git-age` pada direktori skill yang dilacak oleh git.
 - Kemiripan antar-skill dihitung dari kata pada nama dan deskripsi, sehingga sinonim tidak terdeteksi. Anggap hasilnya petunjuk, bukan vonis.
-- Baris di dalam blok kode berpagar (CommonMark), dan baris yang memuat tanda ❌ (contoh buruk yang disengaja), tidak diperiksa untuk aturan narasi, PR, tanggal, TODO, rujukan `references/`, dan pola berisiko.
+- Baris di dalam blok kode berpagar (CommonMark), dan baris yang memuat tanda ❌ (contoh buruk yang disengaja), tidak diperiksa untuk aturan narasi, PR, tanggal, TODO, pelajaran samar (`S030` sampai `S033`, `S070`), dan rujukan `references/`. Pola berisiko (`S060`) tetap memeriksa blok kode tetapi melewati baris ❌. Secret (`S040`, `S041`) selalu diperiksa.
 - Selain `SKILL.md`, file di `references/` juga dipindai untuk secret (`S040`, `S041`) dan pola berisiko (`S060`).
+- `S007` adalah konvensi repo ini (deskripsi diawali `Use when`). Pada kumpulan skill dengan gaya deskripsi lain, aturan ini menyala di hampir semua skill: abaikan dengan `--ignore S007`.
+- `S030` sengaja berpresisi tinggi: hanya penanda waktu yang langsung diikuti subjek orang pertama (misalnya "Kemarin saya ..."), frasa "pada tanggal", dan beberapa kata kerja insiden. Kalimat yang sekadar mengutip suara user tidak ditandai, sehingga catatan jurnal bergaya lain bisa lolos; Gerbang Pelajaran tetap penyaring utama.
+- `S041` melewati nilai contoh yang lazim di dokumentasi (misalnya `mypassword`, `changeme`, `your-api-key`); kredensial sungguhan dengan pola lain tetap ditandai.
 
 ### Aturan lint
 
@@ -80,10 +83,11 @@ Keterbatasan yang perlu diingat:
 1. **Terlalu besar**: skill yang melewati batas karakter; pecah ke `references/`.
 2. **Mungkin basi**: tidak berubah lebih dari N hari; verifikasi langkahnya masih benar, lalu patch atau pangkas.
 3. **Tumpang tindih**: pasangan skill dengan kemiripan di atas ambang; baca keduanya, lalu putuskan gabung atau pertegas pemicu masing-masing.
-4. **Deskripsi pemicu atau isi bermasalah**: skill dengan error atau warning lint, atau deskripsi yang tidak diawali "Use when"; jalankan lint pada skill itu.
-5. **Nama skill duplikat**: lebih dari satu `SKILL.md` memakai `name` yang sama; ganti nama atau gabungkan agar pemanggilan skill tidak ambigu.
+4. **Deskripsi pemicu perlu diperbaiki**: skill dengan temuan `S006` sampai `S011` (deskripsi hilang, tidak diawali "Use when", pemicu kabur, terlalu panjang, dan sebagainya); perbaiki 57 karakter pertamanya.
+5. **Temuan lint lainnya**: aturan lain yang terpicu per skill (selain `S020` dan pemicu), misalnya `S030 x4` (empat baris bergaya jurnal); jalankan `lint_skill.py` pada skill itu untuk melihat barisnya.
+6. **Nama skill duplikat**: lebih dari satu `SKILL.md` memakai `name` yang sama; ganti nama atau gabungkan agar pemanggilan skill tidak ambigu.
 
-Laporan juga mengingatkan tiga hal yang tetap manual: frekuensi pakai, kebocoran memori, dan verifikasi patch.
+Setiap daftar dibatasi 15 butir; sisanya ditulis "... dan N lainnya", dan tabel lengkap tetap ada di bagian atas laporan. Laporan juga mengingatkan tiga hal yang tetap manual: frekuensi pakai, kebocoran memori, dan verifikasi patch.
 
 ## Keputusan Cepat
 

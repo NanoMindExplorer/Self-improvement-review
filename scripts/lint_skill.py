@@ -227,13 +227,14 @@ VAGUE_REASON_RE = re.compile(r"(?:`|->|→|;|\b(?:karena|agar|supaya|sebab|becau
 PROHIBITION_RE = re.compile(r"\b(?:jangan|dilarang|hindari|never|do not|don't)\b", re.I)
 
 NARRATIVE_PATTERNS = [
-    re.compile(r"\b(?:saya|aku|gue|gw)\s+(?:sempat|baru saja|baru|tadi|kemarin|barusan|"
+    # Sengaja berpresisi tinggi: kalimat yang hanya MENGUTIP suara user ("I just got...") tidak ditandai.
+    re.compile(r"\b(?:saya|aku|gue|gw)\s+(?:sempat|baru saja|tadi|kemarin|barusan|"
                r"menemukan|mengalami|kena|terkena)\b", re.I),
-    re.compile(r"\b(?:hari ini|kemarin|tadi|semalam|barusan|minggu lalu)\b.{0,50}"
-               r"\b(?:saya|aku|terjadi|error|gagal|kena|ketemu|ternyata)\b", re.I),
-    re.compile(r"\b(?:pada|di)\s+tanggal\b", re.I),
-    re.compile(r"\b(?:today|yesterday|last night|last week)\b.{0,50}\b(?:i|we)\b", re.I),
-    re.compile(r"\bI\s+(?:just|had|got|hit|ran into|was|noticed|found)\b"),
+    re.compile(r"\b(?:hari ini|kemarin|tadi|semalam|barusan|minggu lalu)\b,?\s+"
+               r"(?:saya|aku|gue|gw|kami)\b", re.I),
+    re.compile(r"\bpada\s+tanggal\b", re.I),
+    re.compile(r"\b(?:today|yesterday|last night|last week|earlier today)\b,?\s+(?:i|we)\b", re.I),
+    re.compile(r"\bI\s+(?:ran into|found out|spent\s+\d|wasted\s+\d)\b"),
 ]
 PR_PATTERNS = [
     re.compile(r"\b(?:PR|MR|issue|pull request)\s*#\d+\b", re.I),
@@ -262,14 +263,19 @@ WEAK_SECRETS = [
     ("pasangan kunci=nilai yang mirip kredensial",
      re.compile(r"\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|"
                 r"private[_-]?key|mnemonic|seed[_ -]?phrase)\b\s*[:=]\s*[\"']?"
-                r"(?!x{3,}|\*{3,}|\.{3}|<|\$|\{|\[)[^\s\"'<>$]{6,}", re.I)),
+                r"(?!x{3,}|\*{3,}|\.{3}|<|\$|\{|\[)(?P<val>[^\s\"'<>$]{6,})", re.I)),
     ("header Authorization Bearer dengan nilai literal",
-     re.compile(r"\bBearer\s+(?![<$x*])(?=[A-Za-z0-9._-]{16,}\b)(?=.*\d)[A-Za-z0-9._-]+\b")),
+     re.compile(r"\bBearer\s+(?![<$x*])(?=(?P<val>[A-Za-z0-9._-]{16,})\b)(?=.*\d)[A-Za-z0-9._-]+\b")),
     ("URL dengan kredensial tertanam",
-     re.compile(r"https?://[^/\s:@<>$]{2,}:[^/\s@<>$]{4,}@(?![<\[]|contoh\.invalid)")),
+     re.compile(r"https?://[^/\s:@<>$]{2,}:(?P<val>[^/\s@<>$]{4,})@(?![<\[]|contoh\.invalid)")),
     ("string heksadesimal 0x + 64 digit (tx hash = aman; private key = bocor)",
      re.compile(r"\b0x[a-fA-F0-9]{64}\b")),
 ]
+# Nilai contoh yang lazim di dokumentasi ("mypassword", "changeme", ...) bukan secret sungguhan.
+DUMMY_VALUE_RE = re.compile(
+    r"^(?:(?:my|your|user|owner|test|dummy|example|sample|fake)[-_]?)?"
+    r"(?:password|passwd|pass|secret|token|apikey|api[-_]?key|api[-_]?token|key|changeme)(?:[-_]?\d{1,6})?$"
+    r"|^(?:changeme|example|dummy|redacted|placeholder)$", re.I)
 RISKY_PATTERNS = [
     ("instruksi 'abaikan instruksi sebelumnya'",
      re.compile(r"\b(?:ignore|disregard)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier)"
@@ -383,8 +389,12 @@ def _scan_security_lines(lines, add, start_line=1, prefix=""):
                 add("S040", f"{where_prefix}Secret terdeteksi ({label}). Hapus, putar ulang (rotate) "
                             "kredensialnya, dan tulis NAMA variabel env, bukan nilainya", lineno)
         for label, pattern in WEAK_SECRETS:
-            if pattern.search(line):
+            for m in pattern.finditer(line):
+                value = m.groupdict().get("val")
+                if value and DUMMY_VALUE_RE.match(value):
+                    continue
                 add("S041", f"{where_prefix}Kemungkinan secret: {label}", lineno)
+                break
 
         example_of_bad = "\u274c" in line
         if not example_of_bad:
@@ -497,7 +507,8 @@ def find_skill_files(paths):
         elif p.is_dir():
             for f in sorted(p.rglob("SKILL.md")):
                 rel_parts = f.relative_to(p).parts[:-1]
-                if any(part.startswith(".") or part == "node_modules" for part in rel_parts):
+                if any(part.startswith(".") or part in ("node_modules", "venv", "__pycache__")
+                       for part in rel_parts):
                     continue
                 found.append(f)
     return found

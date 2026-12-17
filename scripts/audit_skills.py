@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from itertools import combinations
 from pathlib import Path
@@ -52,6 +52,7 @@ class SkillInfo:
     preview: str
     errors: int
     warnings: int
+    rules: dict = field(default_factory=dict)  # id aturan -> jumlah temuan (ERROR/WARN saja)
     ref_files: int = 0
     ref_chars: int = 0
 
@@ -117,11 +118,17 @@ def scan(root, cfg, now, ignored=None, use_git_age=False):
                     except OSError:
                         pass
 
+        rules = {}
+        for x in findings:
+            if x.severity in ("ERROR", "WARN"):
+                rules[x.rule] = rules.get(x.rule, 0) + 1
+
         skills.append(SkillInfo(
             name=name, path=str(f), chars=len(text), age_days=age, description=desc,
             preview=desc[: cfg.prefix_len],
             errors=sum(1 for x in findings if x.severity == "ERROR"),
             warnings=sum(1 for x in findings if x.severity == "WARN"),
+            rules=rules,
             ref_files=ref_files,
             ref_chars=ref_chars,
         ))
@@ -152,11 +159,31 @@ def _cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
 
 
+TRIGGER_RULES = {"S006", "S007", "S008", "S009", "S010", "S011"}
+MAX_LIST = 15
+
+
+def _bullets(items, limit=MAX_LIST):
+    """Daftar butir Markdown dengan batas panjang agar laporan tetap terbaca."""
+    if not items:
+        return "- Tidak ada."
+    shown = list(items[:limit])
+    if len(items) > limit:
+        shown.append(f"- ... dan {len(items) - limit} lainnya (lihat tabel di atas)")
+    return "\n".join(shown)
+
+
+def _rule_summary(rules, only=None, exclude=()):
+    parts = [f"{rid} x{n}" if n > 1 else rid for rid, n in sorted(rules.items())
+             if rid not in exclude and (only is None or rid in only)]
+    return ", ".join(parts)
+
+
 def build_report(root, skills, overlaps, duplicates, args, now):
     big = [s for s in skills if s.chars > args.max_chars]
     stale = [s for s in skills if s.age_days > args.stale_days]
-    bad_trigger = [s for s in skills
-                   if not ls.USE_WHEN_RE.match(s.description) or s.errors or s.warnings]
+    trigger = [s for s in skills if TRIGGER_RULES & set(s.rules)]
+    other = [s for s in skills if set(s.rules) - TRIGGER_RULES - {"S020"}]
     out = []
     w = out.append
     w("# Laporan Audit Skill")
@@ -179,29 +206,40 @@ def build_report(root, skills, overlaps, duplicates, args, now):
     w("")
     w(f"### 1. Terlalu besar (> {args.max_chars} karakter)")
     w("")
-    w("\n".join(f"- `{s.name}`: {s.chars} karakter -> pindahkan detail ke `references/`" for s in big)
-      or "- Tidak ada.")
+    w(_bullets([f"- `{s.name}`: {s.chars} karakter -> pindahkan detail ke `references/`"
+                for s in big]))
     w("")
     w(f"### 2. Mungkin basi (tidak berubah > {args.stale_days} hari)")
     w("")
-    w("\n".join(f"- `{s.name}`: {s.age_days} hari -> verifikasi langkahnya masih benar" for s in stale)
-      or "- Tidak ada.")
+    w(_bullets([f"- `{s.name}`: {s.age_days} hari -> verifikasi langkahnya masih benar"
+                for s in stale]))
     w("")
     w(f"### 3. Tumpang tindih (kemiripan >= {args.overlap})")
     w("")
-    w("\n".join(f"- `{a.name}` <-> `{b.name}` (kemiripan {score}) -> pertimbangkan skill payung"
-                for a, b, score in overlaps) or "- Tidak ada.")
+    w(_bullets([f"- `{a.name}` <-> `{b.name}` (kemiripan {score}) -> pertimbangkan skill payung"
+                for a, b, score in overlaps]))
     w("")
-    w("### 4. Deskripsi pemicu atau isi bermasalah")
+    w(f"### 4. Deskripsi pemicu perlu diperbaiki ({len(trigger)} skill)")
     w("")
-    w("\n".join(f"- `{s.name}`: {s.errors} error, {s.warnings} warning "
+    w(_bullets([f"- `{s.name}`: {_rule_summary(s.rules, only=TRIGGER_RULES)} -> awali dengan "
+                f"`Use when` dan buat pemicunya jelas dalam {args.prefix_len} karakter pertama"
+                for s in trigger]))
+    if any("S007" in s.rules for s in trigger):
+        w("")
+        w("Catatan: `S007` mengikuti konvensi repo ini (deskripsi diawali `Use when`). "
+          "Untuk kumpulan skill dengan gaya lain, abaikan dengan `--ignore S007`.")
+    w("")
+    w(f"### 5. Temuan lint lainnya ({len(other)} skill)")
+    w("")
+    w(_bullets([f"- `{s.name}`: "
+                f"{_rule_summary(s.rules, exclude=TRIGGER_RULES | {'S020'})} "
                 f"-> jalankan `python scripts/lint_skill.py {s.path}`"
-                for s in bad_trigger) or "- Tidak ada.")
+                for s in other]))
     w("")
-    w("### 5. Nama skill duplikat")
+    w(f"### 6. Nama skill duplikat ({len(duplicates)} nama)")
     w("")
-    w("\n".join(f"- `{name}` muncul {len(items)}x: {', '.join(f'`{x.path}`' for x in items)}"
-                for name, items in duplicates) or "- Tidak ada.")
+    w(_bullets([f"- `{name}` muncul {len(items)}x: {', '.join(f'`{x.path}`' for x in items)}"
+                for name, items in duplicates]))
     w("")
     w("## Tetap perlu dicek manual")
     w("")

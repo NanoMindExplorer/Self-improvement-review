@@ -135,6 +135,7 @@ def build_parser():
     ap.add_argument("--ref", action="append", default=[], metavar="FILE",
                     help="tambahkan file di references/ (boleh diulang, mis. --ref rollback.md)")
     ap.add_argument("--force", action="store_true", help="timpa SKILL.md bila sudah ada")
+    ap.add_argument("--dry-run", action="store_true", help="tampilkan pratinjau tanpa menulis ke disk")
     return ap
 
 
@@ -162,7 +163,7 @@ def main(argv=None):
     out_root = Path(args.out)
     skill_dir = out_root / name
     skill_md = skill_dir / "SKILL.md"
-    if skill_md.exists() and not args.force:
+    if skill_md.exists() and not args.force and not args.dry_run:
         print(f"Error: {skill_md} sudah ada (pakai --force untuk menimpa)", file=sys.stderr)
         return 2
 
@@ -174,6 +175,15 @@ def main(argv=None):
 
     content = (render_umbrella_skill(name, desc, refs) if args.umbrella
                else render_standard_skill(name, desc, refs))
+
+    if args.dry_run:
+        print(content)
+        findings = ls.lint_text(content, dir_name=name)
+        bad = [f for f in findings if f.severity in ("ERROR", "WARN")]
+        for f in findings:
+            where = f" (baris {f.line})" if f.line else ""
+            print(f"[{f.severity}] {f.rule}{where} {f.message}", file=sys.stderr)
+        return 1 if bad else 0
 
     skill_dir.mkdir(parents=True, exist_ok=True)
     skill_md.write_text(content, encoding="utf-8")

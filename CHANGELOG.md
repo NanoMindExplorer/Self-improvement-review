@@ -2,6 +2,15 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan penomoran versi semantik.
 
+## [2.2.0] - 2026-12-17
+
+### Digabungkan & Diperbaiki (dari evaluasi pada 46 skill nyata)
+
+- **`lint_skill.py` presisi `S030` & `S041`**: mengadopsi pola narasi berpresisi tinggi agar kalimat yang hanya mengutip suara user atau instruksi tanggal biasa tidak false-positive, serta `DUMMY_VALUE_RE` untuk melewati contoh dokumentasi seperti `mypassword`, `changeme`, `your-api-key`, termasuk pada token `Bearer` dan kredensial URL contoh.
+- **`lint_skill.py` cakupan direktori**: `find_skill_files()` kini juga melewati direktori `venv` dan `__pycache__` selain `.git` dan `node_modules`.
+- **`audit_skills.py` laporan terkelompok & batas 15 butir**: memisahkan bagian 4 (*Deskripsi pemicu perlu diperbaiki* untuk `S006`–`S011` beserta catatan `--ignore S007`), bagian 5 (*Temuan lint lainnya* dengan ringkasan `S030 x4` dan `rules` di JSON), serta bagian 6 (*Nama skill duplikat*), dengan pemangkasan `MAX_LIST = 15`.
+- **`init_skill.py`**: menambahkan flag `--dry-run` untuk pratinjau tanpa menulis ke disk.
+
 ## [2.1.0] - 2026-12-14
 
 ### Diperbaiki
@@ -41,7 +50,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 - **Keamanan loop self-improvement**: model ancaman, prompt injection yang menetap, secret, eskalasi izin, dan langkah bila skill tercemar.
 - **Mengukur hasil review**: metrik dan sinyal bahaya.
 - `references/`: `lesson-writing.md`, `principles.md` (P1 sampai P10 dengan snippet yang diuji), `templates.md`, `periodic-review.md`, `security.md`, `glossary-faq.md`. `commands.md` diperluas dengan contoh call lengkap, troubleshooting patch, dan pemetaan ke agent tanpa tool `skill_*`.
-- `scripts/lint_skill.py` (23 aturan) dan `scripts/audit_skills.py` (ukuran, umur, tumpang tindih, ringkasan lint).
+- `scripts/lint_skill.py` (23 aturan awal; diperluas di `v2.1.0`) dan `scripts/audit_skills.py` (ukuran, umur, tumpang tindih, ringkasan lint per skill). Keduanya diuji pada 46 `SKILL.md` nyata buatan pihak lain: tidak ada crash, dan pola narasi (`S030`) serta secret (`S041`) diperketat setelah ditemukan false positive.
 - `examples/`: contoh kerja satu siklus penuh dan dua skill contoh.
 - `tests/` (skrip dan integritas dokumen) serta workflow CI GitHub Actions.
 
